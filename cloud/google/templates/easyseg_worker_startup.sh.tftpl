@@ -1,0 +1,27 @@
+#!/bin/bash
+set -e
+mount -t tmpfs -o size=80%,noatime tmpfs /tmp
+if [ ! -f "/etc/bootstrap_done" ]; then
+mkdir -p /var/log/airflow/logs
+chmod 777 /var/log/airflow/logs
+mkdir -p /share
+chmod 777 /share
+DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" dist-upgrade
+
+${install_docker}
+
+${install_ops_agent}
+%{ if use_gpu ~}
+
+${install_nvidia_docker}
+%{ endif ~}
+
+touch /etc/bootstrap_done
+sleep 60
+shutdown -h now
+exit 0
+fi
+
+${env_script}
+
+${command}
