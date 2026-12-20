@@ -60,17 +60,6 @@ Deploying to Google Cloud is recommended when the dataset is large and/or you wa
     * Create a notification channel for SEURON runtime messages
     * Invite the bot to channels (not necessarily the notification channel) in which you plan to interact with it
 
-### Create Google Cloud deployment
-There is no helper script to create a Google Cloud deployment. Please review and edit `cloud/google/cloud-deployment.yaml` and supply the entries needed by the deployment command. Once you do that use the following command to create a deployment (replacing `DEPLOYMENT_NAME` with your own choice):
-```
-gcloud deployment-manager deployments create DEPLOYMENT_NAME --config cloud/google/cloud-deployment.yaml
-```
-### Remove Google Cloud deployment
-```
-gcloud deployment-manager deployments delete DEPLOYMENT_NAME
-```
-**The command may fail if you made any manual modifications to the resources created by the deployment, in which case you will need to clean up the offending items according to the error messages before trying the delete command again**
-
 ### Notes
 #### IAM and Google Cloud Storage
 SEURON deployed to Google Cloud are created using Google Cloud Compute Engine default service account. Because SEURON automatically creates instances to work on tasks, you have to make sure the default service account have enough permission to create and delete instance. It is also recommended to give it permission to read and write Google Cloud Storage, so you can access the cloud storage without tokens/credentials
