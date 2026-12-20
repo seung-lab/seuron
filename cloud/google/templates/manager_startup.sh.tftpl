@@ -1,0 +1,64 @@
+#!/bin/bash
+set -e
+
+${env_script}
+memory_mb=$(free -m | awk '/^Mem:/ {print $2}')
+export POSTGRES_SHM_MB=$((memory_mb / 16))
+export POSTGRES_MEM_MB=$((memory_mb / 4))
+export POSTGRES_MAX_CONN=$((memory_mb / 8))
+for key in POSTGRES_SHM_MB POSTGRES_MEM_MB POSTGRES_MAX_CONN; do
+    printf '%s="%s"\n' "$key" "$${!key}"
+done >> /etc/environment
+
+if [ ! -f "/etc/bootstrap_done" ]; then
+
+${install_docker}
+
+${install_ops_agent}
+
+mkdir -p /share
+mkdir -p /airflow
+apt-get install nfs-common -y
+
+systemctl enable cron.service
+systemctl start cron.service
+echo "0 0 * * * docker system prune -f"|crontab -
+
+wget -O /compose.yml '${replace(compose_location, "'", "'\\''")}'
+
+echo "[rabbitmq_management,rabbitmq_prometheus]." > /enabled_plugins
+
+touch /etc/bootstrap_done
+
+fi
+%{ if nfs_server != null ~}
+
+until mount ${nfs_server}:/share /share; do sleep 60; done
+%{ endif ~}
+
+docker compose --project-directory /airflow -f /compose.yml up -d
+
+iptables -I INPUT -p tcp --dport 6379 -j DROP
+iptables -I INPUT -p tcp --dport 6379 -s 172.16.0.0/12 -j ACCEPT
+iptables -I INPUT -p tcp --dport 6379 -s 10.253.0.0/16 -j ACCEPT
+iptables -I DOCKER-USER -p tcp --dport 6379 -j DROP
+iptables -I DOCKER-USER -p tcp --dport 6379 -s 172.16.0.0/12 -j ACCEPT
+iptables -I DOCKER-USER -p tcp --dport 6379 -s 10.253.0.0/16 -j ACCEPT
+iptables -I INPUT -p tcp --dport 8080 -j DROP
+iptables -I INPUT -p tcp --dport 8080 -s 172.16.0.0/12 -j ACCEPT
+iptables -I INPUT -p tcp --dport 8080 -s 10.253.0.0/16 -j ACCEPT
+iptables -I DOCKER-USER -p tcp --dport 8080 -j DROP
+iptables -I DOCKER-USER -p tcp --dport 8080 -s 172.16.0.0/12 -j ACCEPT
+iptables -I DOCKER-USER -p tcp --dport 8080 -s 10.253.0.0/16 -j ACCEPT
+
+while true
+do
+    if [ "$(curl -fsS --max-time 10 -H "Metadata-Flavor: Google" http://metadata/computeMetadata/v1/instance/attributes/redeploy)" = true ]; then
+        docker compose --project-directory /airflow -f /compose.yml down
+        docker pull "$SEURON_TAG"
+        docker compose --project-directory /airflow -f /compose.yml up -d
+        sleep 300
+    else
+        sleep 60
+    fi
+done
