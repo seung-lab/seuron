@@ -1,0 +1,6 @@
+%{ for key, value in env ~}
+export ${key}='${replace(value, "'", "'\\''")}'
+%{ endfor ~}
+for key in ${join(" ", keys(env))}; do
+    printf '%s="%s"\n' "$key" "$${!key}"
+done >> /etc/environment
