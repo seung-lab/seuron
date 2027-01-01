@@ -1,165 +1,84 @@
-imports:
-    - path: common.py
-    - path: networks.py
-    - path: workers.py
-    - path: easyseg_worker.py
-    - path: manager.py
-    - path: nfs_server.py
-    - path: deployment.py
-
-resources:
-    - name: deployment
-      type: deployment.py
-      properties:
-          zone: us-east1-c
-          subnetwork: us-east1
-          seuronImage: ranlu/seuron:main
-          project: segmentation
-          managerMachineType: e2-medium
-          composeLocation: https://raw.githubusercontent.com/seung-lab/seuron/main/deploy/docker-compose-CeleryExecutor.yml
-          slack:
-            botToken: # bot token for slack
-            appToken: # app-level token for Socket Mode (xapp-), leave empty for RTM mode
-            notificationChannel: seuron-alerts
-          enableJupyterInterface: False
-          airflow:
-# Please note that `remoteWorkspaceFolder` is a mandatory field, as tasks are executed
-# on separate instances and we store log files in a common GCS bucket for easy
-# inspection.
-            remoteWorkspaceFolder: # GCS path to save airflow logs
-          #   fernetKey: generated automatically if not given
-          #   secretKey: generated automatically if not given
-          #   user: airflow
-          #   password: airflow
-# All web services are accessed through Nginx. If you want extra security, please
-# specify an Nginx username and password.
-          # nginx:
-          #   user: # nginx username
-          #   password: # nginx password, set it to null if you do not want a password
-          # postgres:
-          #   user: airflow
-          #   password: airflow
-          #   database: airflow
-          # grafana:
-          #   user: airflow
-          #   password: airflow
-          workerInstanceGroups:
-            - type: gpu
-              zone: us-east1-b
-              subnetwork: us-east1
-              machineType: g2-standard-4
-              gpuWorkerAcceleratorType: nvidia-l4
-              concurrency: 2
-              preemptible: True
-              sizeLimit: 4
-            - type: atomic
-              zone: us-east1-c
-              subnetwork: us-east1
-              machineType: t2d-standard-32
-              preemptible: True
-              reserveHugePages: True
-              sizeLimit: 100
-# For very large dataset, tasks processing higher layer of the octree may
-# require longer time and more memory than atomic workers can provide, in
-# this case, we need to set up dedicated composite and/or mega cluster for
-# them.
-           # - type: composite
-           #   zone: us-east1-c
-           #   subnetwork: us-east1
-           #   machineType: c3-standard-60-lssd
-           #   preemptible: True
-           #   reserveHugePages: True
-           #   workerConcurrencies:
-           #     - layer: 5
-           #       concurrency: 4
-           #     - layer: 6
-           #       concurrency: 2
-           #     - layer: 7
-           #       concurrency: 1
-           #   sizeLimit: 1
-           # - type: mega
-           #   zone: us-east1-c
-           #   subnetwork: us-east1
-           #   machineType: c3-standard-180-lssd
-           #   preemptible: True
-           #   reserveHugePages: True
-           #   workerConcurrencies:
-           #     - layer: 7
-           #       concurrency: 2
-           #     - layer: 8
-           #       concurrency: 1
-           #   sizeLimit: 1
-            - type: igneous
-              zone: us-east1-c
-              subnetwork: us-east1
-              machineType: t2d-standard-32
-              preemptible: True
-              concurrency: 32
-              sizeLimit: 50
-            - type: custom-cpu
-              zone: us-east1-c
-              subnetwork: us-east1
-              machineType: t2d-standard-32
-              concurrency: 32
-              preemptible: True
-              sizeLimit: 50
-            - type: custom-gpu
-              zone: us-east1-b
-              subnetwork: us-east1
-              machineType: g2-standard-8
-              gpuWorkerAcceleratorType: nvidia-l4
-              concurrency: 2
-              preemptible: True
-              sizeLimit: 4
-            - type: synaptor-cpu
-              zone: us-east1-c
-              subnetwork: us-east1
-              machineType: t2d-standard-4
-              preemptible: True
-              sizeLimit: 10
-            - type: synaptor-gpu
-              zone: us-east1-b
-              subnetwork: us-east1
-              machineType: g2-standard-8
-              gpuWorkerAcceleratorType: nvidia-l4
-              preemptible: True
-              sizeLimit: 10
-            - type: synaptor-seggraph
-              zone: us-east1-c
-              subnetwork: us-east1
-              machineType: n2d-highmem-32
-              preemptible: False
-              sizeLimit: 1
-            - type: deepem-gpu
-              zone: us-east1-b
-              subnetwork: us-east1
-              machineType: g2-standard-48
-              gpuWorkerAcceleratorType: nvidia-l4
-              gpuWorkerAcceleratorCount: 4
-              preemptible: true
-              sizeLimit: 10
-              diskSizeGb: 30
-# NFS server for meshing and skeletonization tasks. The intermediate files are
-# saved to the nfs server, and the "forge" step will read the input from it.
-# This can reduce the read access/cost siginificantly when the segmentation
-# we want to mesh/skeletonize is large. Set pdSSDSizeGB to use pd-ssd as the
-# main storage, or numLocalScratchSSD to set the number of local scratch disks
-# for temporary storage. (The data are wipe out once the nfs server is stopped).
-# pdSSDSizeGB and numLocalScratchSSD are mutually exclusive, you can use only
-# choose one of them. You must make sure the storage is large enough to
-# accommodate the data, for example meshing FlyWire segments at 32nmx32nmx40nm
-# resolution generates ~ 1 TB of fragments
-          # nfsServer:
-          #   zone: us-east1-c
-          #   subnetwork: us-east1
-          #   machineType: n2d-highmem-16
-          #   pdSSDSizeGB: 1000
-          #   numLocalScratchSSD: 4 # each scratch disk is 375 GB
-          easysegWorker:
-            zone: us-east1-b
-            subnetwork: us-east1
-            machineType: g2-standard-8
-            gpuWorkerAcceleratorType: nvidia-l4
-# Allowlist of public ip addresses allowing to access the services, strongly recommended.
-          # firewallAllowedIPRanges:
-          #     - 128.112.0.0/16
+zone: us-east1-c
+subnetwork: us-east1
+seuronImage: ranlu/seuron:main
+project: segmentation
+managerMachineType: e2-medium
+composeLocation: https://raw.githubusercontent.com/seung-lab/seuron/main/deploy/docker-compose-CeleryExecutor.yml
+slack:
+  botToken:
+  appToken:
+  notificationChannel: seuron-alerts
+enableJupyterInterface: False
+airflow:
+  remoteWorkspaceFolder:
+workerInstanceGroups:
+  - type: gpu
+    zone: us-east1-b
+    subnetwork: us-east1
+    machineType: g2-standard-4
+    gpuWorkerAcceleratorType: nvidia-l4
+    concurrency: 2
+    preemptible: True
+    sizeLimit: 4
+  - type: atomic
+    zone: us-east1-c
+    subnetwork: us-east1
+    machineType: t2d-standard-32
+    preemptible: True
+    reserveHugePages: True
+    sizeLimit: 100
+  - type: igneous
+    zone: us-east1-c
+    subnetwork: us-east1
+    machineType: t2d-standard-32
+    preemptible: True
+    concurrency: 32
+    sizeLimit: 50
+  - type: custom-cpu
+    zone: us-east1-c
+    subnetwork: us-east1
+    machineType: t2d-standard-32
+    concurrency: 32
+    preemptible: True
+    sizeLimit: 50
+  - type: custom-gpu
+    zone: us-east1-b
+    subnetwork: us-east1
+    machineType: g2-standard-8
+    gpuWorkerAcceleratorType: nvidia-l4
+    concurrency: 2
+    preemptible: True
+    sizeLimit: 4
+  - type: synaptor-cpu
+    zone: us-east1-c
+    subnetwork: us-east1
+    machineType: t2d-standard-4
+    preemptible: True
+    sizeLimit: 10
+  - type: synaptor-gpu
+    zone: us-east1-b
+    subnetwork: us-east1
+    machineType: g2-standard-8
+    gpuWorkerAcceleratorType: nvidia-l4
+    preemptible: True
+    sizeLimit: 10
+  - type: synaptor-seggraph
+    zone: us-east1-c
+    subnetwork: us-east1
+    machineType: n2d-highmem-32
+    preemptible: False
+    sizeLimit: 1
+  - type: deepem-gpu
+    zone: us-east1-b
+    subnetwork: us-east1
+    machineType: g2-standard-48
+    gpuWorkerAcceleratorType: nvidia-l4
+    gpuWorkerAcceleratorCount: 4
+    preemptible: true
+    sizeLimit: 10
+    diskSizeGb: 30
+easysegWorker:
+  zone: us-east1-b
+  subnetwork: us-east1
+  machineType: g2-standard-8
+  gpuWorkerAcceleratorType: nvidia-l4

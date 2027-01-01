@@ -1,0 +1,19 @@
+DRIVES=()
+for dev in $(lsblk -dno NAME | grep -oE '^nvme[0-9]+n[0-9]+$'); do
+    if ! lsblk "/dev/$dev" -no MOUNTPOINT | grep -qE '[^[:space:]]'; then
+        DRIVES+=("/dev/$dev")
+    fi
+done
+if [ $${#DRIVES[@]} -gt 0 ]; then
+    mdadm --create /dev/md0 --level=0 --force --raid-devices=$${#DRIVES[@]} "$${DRIVES[@]}"
+    mkfs.ext4 -F /dev/md0
+    mount /dev/md0 ${mountpoint}
+    chmod 777 ${mountpoint}
+else
+%{ if mountpoint == "/tmp" ~}
+    mount -t tmpfs -o size=80%,noatime tmpfs /tmp
+%{ else ~}
+    echo "No scratch SSDs available for ${mountpoint}" >&2
+    exit 1
+%{ endif ~}
+fi

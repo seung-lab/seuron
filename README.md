@@ -50,32 +50,65 @@ docker compose --env-file .env.local -f deploy/docker-compose-CeleryExecutor.yml
   
 Google Cloud Deployment
 -----------------------
-Deploying to Google Cloud is recommended when the dataset is large and/or you want to use multiple computers to accelerate the process. The main system of SEURON runs on a manager instance, while the tasks are done by instances managed by google instance groups. You can specify different types of instance for different types of work to optimize for efficiency or speed. The instance groups are automatically adjusted by SEURON to fit the workload. 
+Terraform provisions a manager VM and worker groups on Compute Engine. Groups start at zero instances. SEURON scales them with the workload, up to each group's `sizeLimit`.
 
+Choose **local Terraform** or **Infrastructure Manager** for each deployment. They keep separate state, so don't use both to manage the same resources. Neither automatically adopts existing Deployment Manager resources.
 
-### Requirement
-1. Google Cloud SDK
-    * [Install cloud SDK](https://cloud.google.com/sdk/docs/install)
-2. **Recommended** Setup a Slack bot (see [Slack Bot Setup](#slack-bot-setup) below)
-    * Create a notification channel for SEURON runtime messages
-    * Invite the bot to channels (not necessarily the notification channel) in which you plan to interact with it
+### Prepare the project and configuration
 
-### Create Google Cloud deployment
-There is no helper script to create a Google Cloud deployment. Please review and edit `cloud/google/cloud-deployment.yaml` and supply the entries needed by the deployment command. Once you do that use the following command to create a deployment (replacing `DEPLOYMENT_NAME` with your own choice):
+1. Enable the Compute Engine API and create a Cloud Storage bucket for the shared workspace. The deploying account needs permission to manage the Compute Engine resources and attach the VM service account.
+2. Give the default Compute Engine service account read and write access to the workspace. The manager also needs permission to resize worker groups, start and stop optional VMs, and update its metadata.
+3. Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install). From the repository root, sign in and copy the [example configuration](cloud/google/cloud-deployment.yaml) outside the repository. Replace the example project ID and deployment name below.
+
+```bash
+gcloud auth login
+PROJECT=my-gcp-project
+DEPLOYMENT=seuron-demo
+CONFIG="$HOME/seuron.yaml"
+cp -i cloud/google/cloud-deployment.yaml "$CONFIG"
+chmod 600 "$CONFIG"
 ```
-gcloud deployment-manager deployments create DEPLOYMENT_NAME --config cloud/google/cloud-deployment.yaml
-```
-### Remove Google Cloud deployment
-```
-gcloud deployment-manager deployments delete DEPLOYMENT_NAME
-```
-**The command may fail if you made any manual modifications to the resources created by the deployment, in which case you will need to clean up the offending items according to the error messages before trying the delete command again**
 
-### Notes
-#### IAM and Google Cloud Storage
-SEURON deployed to Google Cloud are created using Google Cloud Compute Engine default service account. Because SEURON automatically creates instances to work on tasks, you have to make sure the default service account have enough permission to create and delete instance. It is also recommended to give it permission to read and write Google Cloud Storage, so you can access the cloud storage without tokens/credentials
+Edit the copy before deploying:
 
-#### Add credentials
+* **Required:** Set `airflow.remoteWorkspaceFolder` to a path in your bucket, such as `gs://my-bucket/seuron`. The `PROJECT` argument selects the project, not the YAML `project` field.
+* Review the zones, machine types and `workerInstanceGroups` against your quotas. Remove `easysegWorker` if you don't need the optional GPU VM.
+* For external SSH and HTTPS access, add a top-level `firewallAllowedIPRanges` list of trusted CIDRs. Without it, Terraform does not open these ports to external traffic.
+* For Slack notifications and commands, follow [Slack Bot Setup](#slack-bot-setup) and fill in `slack` in your private copy.
+
+### Deploy with local Terraform
+
+Install [Terraform](https://developer.hashicorp.com/terraform/install) 1.5.7 or later. The script uses the active `gcloud` account unless you set explicit Google provider credentials. It initializes Terraform and shows the plan. Review the proposed changes and type `yes` to apply them. Google Cloud charges may apply.
+
+```bash
+./cloud/google/deploy.sh "$PROJECT" "$DEPLOYMENT" "$CONFIG"
+```
+
+Terraform prints the manager VM name (`manager`) and public IP (`manager_ip`). To update the deployment, edit the YAML and rerun the same command. After a successful apply, you can omit the config path to reuse it.
+
+**Back up the local state securely.** The script stores it under `${XDG_STATE_HOME:-$HOME/.local/state}/seuron/PROJECT/DEPLOYMENT/`. State can contain credentials. Use the same state for updates and removal; the script refuses to destroy resources without it.
+
+To remove the deployment, including its managed disks, review and confirm the destroy plan:
+
+```bash
+./cloud/google/delete_deployment.sh "$PROJECT" "$DEPLOYMENT"
+```
+
+### Alternative: run Terraform with Infrastructure Manager
+
+Use this **instead of** local Terraform if you want Google Cloud to manage the state. Enable the Infrastructure Manager and Cloud Build APIs. The script defaults to `us-central1` and the project's default Compute Engine service account. Override these with `INFRA_MANAGER_LOCATION` and `INFRA_MANAGER_SERVICE_ACCOUNT` (an email address). The caller must be able to act as the execution account.
+
+```bash
+./cloud/google/deploy_gcloud.sh "$PROJECT" "$DEPLOYMENT" "$CONFIG"
+```
+
+The script uploads the selected YAML and Terraform files. Restrict access to the uploaded configuration and remote state. Use the same location and pass the YAML on every update. To remove the remote deployment, run:
+
+```bash
+./cloud/google/deploy_gcloud.sh --destroy "$PROJECT" "$DEPLOYMENT"
+```
+
+### Add credentials
 If you need to write to cloud storages outside of your Google Cloud project, most likely you will need to provide a token/credential. SEURON stores them using [airflow variables](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/variables.html). Then you can mount these secrets using `MOUNT_SECRETS` key in the parameters for inference and segmentation.
 
 Slack Bot Setup
@@ -114,7 +147,7 @@ SLACK_APP_TOKEN=xapp-your-app-level-token
 SLACK_NOTIFICATION_CHANNEL=seuron-alerts
 ```
 
-For **Google Cloud deployment**, set the tokens in `cloud/google/cloud-deployment.yaml`:
+For **Google Cloud deployment**, set the tokens in your private copy of `cloud/google/cloud-deployment.yaml`:
 ```yaml
 slack:
   botToken: xoxb-your-bot-token

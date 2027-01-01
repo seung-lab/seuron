@@ -1,0 +1,38 @@
+#!/bin/bash
+set -e
+
+echo "net.ipv6.conf.all.disable_ipv6 = 1" >> /etc/sysctl.conf
+echo "net.ipv6.conf.default.disable_ipv6 = 1" >> /etc/sysctl.conf
+echo "net.ipv6.conf.lo.disable_ipv6 = 1" >> /etc/sysctl.conf
+
+sysctl -p
+
+${mount_scratch_tmp}
+
+mkdir -p /var/log/airflow/logs
+chmod 777 /var/log/airflow/logs
+DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" dist-upgrade
+
+${install_ops_agent}
+
+${install_docker}
+
+mkdir -p /share
+chmod 777 /share
+%{ if nfs_server != null ~}
+
+apt-get install nfs-common -y
+until mount -o nfsvers=4.2,rsize=262144,wsize=1048576,async ${nfs_server}:/share /share; do sleep 60; done
+%{ endif ~}
+%{ if use_hugepages ~}
+
+echo $(free -g|grep Mem|awk '{print int($2/4)}') > /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages
+%{ endif ~}
+%{ if use_gpu ~}
+
+${install_nvidia_docker}
+%{ endif ~}
+
+${env_script}
+
+${command}
